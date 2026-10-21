@@ -6,8 +6,13 @@ Guiducci, built as a MetaModule plugin. **34 of its 41 modules**, from upstream
 
 ## Install
 
-Copy [`forsitan.mmplugin`](forsitan.mmplugin) to the `plugins/` folder on the
-MetaModule's SD card or USB drive, then load it from the plugin menu.
+**Needs MetaModule firmware 2.4.0 or later.** The plugin is built with SDK
+2.4.0; update the firmware first if yours is older.
+
+Copy [`forsitan-v2.17.0-fw-2.4.mmplugin`](forsitan-v2.17.0-fw-2.4.mmplugin) to
+the `plugins/` folder on the MetaModule's SD card or USB drive, then load it
+from the plugin menu. Keep the file name as it is: the firmware's plugin loader
+reads the version from it.
 
 If you had an earlier build of this plugin, replace it: this one has 16 more
 modules and every update upstream made since 2.13.1.
@@ -100,13 +105,25 @@ audio for olim). Upstream starts that work through one function,
 `imber_worker::startDetached`, which spawns a thread. The MetaModule has no
 threads, only `AsyncThread`s that belong to a module and run behind the audio.
 
-So [the patch](tools/mmport/overlays/forsitan/overlay.json) replaces that one
-function for the MetaModule build. `startDetached` puts the job into a small
-fixed queue without touching the heap, and each of those three modules gets a
-pump that takes jobs from the queue on its own `AsyncThread`
+So [the patch](tools/mmport/overlays/forsitan/overlay.json) gives each of
+those three modules a pump, and points its call to `startDetached` at that
+pump. The pump queues the job in a small fixed table without touching the heap
+and runs it on the module's own `AsyncThread`
 ([`mm_worker.hh`](tools/mmport/overlays/forsitan/mm_worker.hh)). The rest of
 each module is upstream's code as it stands, including the fixes upstream has
 made to sylla since 2.13.1.
+
+One detail matters more than it looks. This toolchain's C++ library is
+single-threaded, so `std::shared_ptr` reference counts are not atomic, and
+every upstream job holds a `shared_ptr` to its state. The worker therefore only
+runs a job; the module that started it destroys it, on its own audio thread, at
+the start of its next `process()`. A module deleted mid-job leaves the job to
+the worker, which is then the only thread holding it. Under ThreadSanitizer,
+a host stress test with three modules on three threads, starting jobs and being
+deleted while jobs are queued and running, found no data race and destroyed
+every job exactly once. That test checks the queue's bookkeeping; the
+reference-count rule itself rests on the design above, since the host's own
+`shared_ptr` is atomic and cannot show the problem.
 
 The patches are small regex edits applied to upstream at build time, not
 copies of upstream files. If upstream changes the code they apply to, the
@@ -125,12 +142,17 @@ old code.
   a half-transparent column at the edge. That column is filled in so no faint
   line shows down the side of a panel.
 
-### Memory
+### Memory and waiting
 
 olim keeps 150 s of stereo audio by default, about 58 MB. Plugins share
 roughly 300 MB on the MetaModule, so if you run more than one olim, or olim
 next to other memory-hungry modules, set its Memory to 20 s (about 8 MB) or
 60 s in the module menu.
+
+Background work runs to completion in one go. Audio keeps playing while it
+runs, but the screen can stall until it finishes: when sylla renders a new
+sample after GEN, and when olim or spira first set up or resize their memory.
+How long that takes on the MetaModule's Cortex-A7 has not been measured yet.
 
 ## Status
 

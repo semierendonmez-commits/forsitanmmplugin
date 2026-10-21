@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# Rebuild forsitan.mmplugin from source, reproducibly.
+# Rebuild the forsitan .mmplugin from source, reproducibly.
 #
 # Both the upstream plugin and the MetaModule SDK are pinned to exact commits,
 # so this produces the plugin that is checked in here: every file inside it is
@@ -43,10 +43,19 @@ echo "sdk       $SDK_REF"
 fetch "$SDK_URL" "$SDK_REF" "$WORK/metamodule-plugin-sdk"
 git -C "$WORK/metamodule-plugin-sdk" submodule update -q --init --recursive --depth 1
 
+PLUGIN_VERSION=2.17.0     # tracks the upstream release
+FIRMWARE=2.4              # SDK 2.4.0 needs MetaModule firmware 2.4.0 or later
+OUT="forsitan-v$PLUGIN_VERSION-fw-$FIRMWARE.mmplugin"
+
 export MMPORT_SDK_DIR="$WORK/metamodule-plugin-sdk"
+# Who maintains this port: the 4ms plugin site uses these as the contact for
+# the MetaModule build. Upstream's author is credited in the description.
+export MMPORT_MAINTAINER="Semi Erendönmez"
+export MMPORT_MAINTAINER_URL="https://github.com/semierendonmez-commits/forsitanmmplugin"
 rm -rf "$WORK/port"
 PYTHONPATH="$HERE/tools" python3 -m mmport "$WORK/forsitan-modulare" -o "$WORK/port"
 
-cp "$WORK/port/metamodule-plugins/forsitan.mmplugin" "$HERE/forsitan.mmplugin"
+rm -f "$HERE"/forsitan*.mmplugin
+cp "$WORK/port/metamodule-plugins/forsitan.mmplugin" "$HERE/$OUT"
 echo
-echo "wrote $HERE/forsitan.mmplugin"
+echo "wrote $HERE/$OUT"

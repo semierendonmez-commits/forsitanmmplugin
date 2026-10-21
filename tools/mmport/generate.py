@@ -360,12 +360,17 @@ def build_plugin_mm_json(info: PluginInfo, keep: list, drop: list) -> str:
                  f"features the MetaModule does not provide.")
 
     out = {"MetaModuleBrandName": pj.get("brand") or pj.get("name") or pj.get("slug")}
-    if pj.get("author"):
-        out["MetaModulePluginMaintainer"] = pj["author"]
-    if pj.get("authorEmail"):
-        out["MetaModulePluginMaintainerEmail"] = pj["authorEmail"]
-    if pj.get("pluginUrl") or pj.get("sourceUrl"):
-        out["MetaModulePluginMaintainerUrl"] = pj.get("sourceUrl") or pj.get("pluginUrl")
+    # The maintainer fields name whoever maintains THIS port: the 4ms plugin
+    # site uses them as the contact for problems with the MetaModule build.
+    # Defaulting to the upstream author would send port bugs to someone who
+    # did not make the port, so they come only from the environment and are
+    # left out otherwise. The description already credits the upstream author.
+    import os
+    for env, key in (("MMPORT_MAINTAINER", "MetaModulePluginMaintainer"),
+                     ("MMPORT_MAINTAINER_EMAIL", "MetaModulePluginMaintainerEmail"),
+                     ("MMPORT_MAINTAINER_URL", "MetaModulePluginMaintainerUrl")):
+        if os.environ.get(env):
+            out[key] = os.environ[env]
     out["MetaModuleDescription"] = text
     out["MetaModuleIncludedModules"] = entries
     return json.dumps(out, indent=2, ensure_ascii=False) + "\n"

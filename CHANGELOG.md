@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.17.0 — 2026-10-21 (second build)
+
+### Fixed
+- Background jobs (sylla, olim, spira) could leak or be freed twice: the
+  toolchain's `shared_ptr` reference counts are not atomic, and the worker
+  dropped its reference while the audio thread dropped its own. Jobs are now
+  destroyed by the module that started them, on its audio thread.
+- `plugin-mm.json` named upstream's author as the port's maintainer, which
+  would send problems with this build to him. It now names this port's
+  maintainer; upstream is credited in the description.
+- The plugin file is now named `forsitan-v2.17.0-fw-2.4.mmplugin`, as the
+  MetaModule's plugin loader expects, and states the firmware it needs.
+
 ## 2.17.0 — 2026-10-21
 
 Rebuilt from upstream forsitan modulare v2.17.0 against MetaModule SDK 2.4.0.

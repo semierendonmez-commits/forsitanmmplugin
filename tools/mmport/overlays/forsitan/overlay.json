@@ -39,6 +39,48 @@
       "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
       "count": 1,
       "why": "the line buffer is allocated on an AsyncThread"
+    },
+    {
+      "file": "src/sylla.cpp",
+      "find": "\\bimber_worker::startDetached\\(",
+      "replace": "mmWorkerPump.startDetached(",
+      "count": 1,
+      "why": "start the job on this module's own pump, so it owns the job's lifetime"
+    },
+    {
+      "file": "src/sylla.cpp",
+      "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
+      "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
+      "count": 1,
+      "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
+    },
+    {
+      "file": "src/olim.cpp",
+      "find": "\\bimber_worker::startDetached\\(",
+      "replace": "mmWorkerPump.startDetached(",
+      "count": 1,
+      "why": "start the job on this module's own pump, so it owns the job's lifetime"
+    },
+    {
+      "file": "src/olim.cpp",
+      "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
+      "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
+      "count": 1,
+      "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
+    },
+    {
+      "file": "src/spira.cpp",
+      "find": "\\bimber_worker::startDetached\\(",
+      "replace": "mmWorkerPump.startDetached(",
+      "count": 1,
+      "why": "start the job on this module's own pump, so it owns the job's lifetime"
+    },
+    {
+      "file": "src/spira.cpp",
+      "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
+      "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
+      "count": 1,
+      "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
     }
   ],
   "rescue": {
