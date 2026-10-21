@@ -1,0 +1,49 @@
+{
+  "plugin": "forsitan",
+  "upstream": "https://github.com/gosub/forsitan-modulare",
+  "add": {
+    "src/imber/mm_worker.hh": "mm_worker.hh"
+  },
+  "patches": [
+    {
+      "file": "src/imber/imber_worker.hpp",
+      "find": "^#pragma once\\n",
+      "replace": "\\g<0>\n#ifdef METAMODULE\n// mmport: no pthread on the MetaModule; startDetached queues the job\n// for an AsyncThread pump instead. See mm_worker.hh.\n#include \"mm_worker.hh\"\n#else\n",
+      "count": 1,
+      "why": "route startDetached to the MetaModule worker queue"
+    },
+    {
+      "file": "src/imber/imber_worker.hpp",
+      "find": "\\Z",
+      "replace": "\n#endif // METAMODULE\n",
+      "count": 1,
+      "why": "close the METAMODULE guard"
+    },
+    {
+      "file": "src/sylla.cpp",
+      "find": "^struct Sylla : Module \\{\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
+      "count": 1,
+      "why": "sample renders run on an AsyncThread"
+    },
+    {
+      "file": "src/olim.cpp",
+      "find": "^struct Olim : Module \\{\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
+      "count": 1,
+      "why": "the 20/60/150 s memory is allocated on an AsyncThread"
+    },
+    {
+      "file": "src/spira.cpp",
+      "find": "^struct Spira : Module \\{\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
+      "count": 1,
+      "why": "the line buffer is allocated on an AsyncThread"
+    }
+  ],
+  "rescue": {
+    "sylla": "renders on an AsyncThread via the patched imber_worker; one small Job per GEN press",
+    "olim": "memory allocated on an AsyncThread via the patched imber_worker; undo-history push is UI only",
+    "spira": "line buffer allocated on an AsyncThread via the patched imber_worker"
+  }
+}
