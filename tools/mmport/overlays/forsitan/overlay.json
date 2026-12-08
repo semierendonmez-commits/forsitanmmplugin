@@ -1,335 +1,335 @@
 {
- "plugin": "forsitan",
- "upstream": "https://github.com/gosub/forsitan-modulare",
- "add": {
-  "src/imber/mm_worker.hh": "mm_worker.hh",
-  "src/sampler/mm_kits.hh": "mm_kits.hh"
- },
- "patches": [
-  {
-   "file": "src/imber/imber_worker.hpp",
-   "find": "^#pragma once\\n",
-   "replace": "\\g<0>\n#ifdef METAMODULE\n// mmport: no pthread on the MetaModule; startDetached queues the job\n// for an AsyncThread pump instead. See mm_worker.hh.\n#include \"mm_worker.hh\"\n#else\n",
-   "count": 1,
-   "why": "route startDetached to the MetaModule worker queue"
+  "plugin": "forsitan",
+  "upstream": "https://github.com/gosub/forsitan-modulare",
+  "add": {
+    "src/imber/mm_worker.hh": "mm_worker.hh",
+    "src/sampler/mm_kits.hh": "mm_kits.hh"
   },
-  {
-   "file": "src/imber/imber_worker.hpp",
-   "find": "\\Z",
-   "replace": "\n#endif // METAMODULE\n",
-   "count": 1,
-   "why": "close the METAMODULE guard"
-  },
-  {
-   "file": "src/sylla.cpp",
-   "find": "^struct Sylla : Module \\{\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
-   "count": 1,
-   "why": "sample renders run on an AsyncThread"
-  },
-  {
-   "file": "src/olim.cpp",
-   "find": "^struct Olim : Module \\{\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
-   "count": 1,
-   "why": "the 20/60/150 s memory is allocated on an AsyncThread"
-  },
-  {
-   "file": "src/spira.cpp",
-   "find": "^struct Spira : Module \\{\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
-   "count": 1,
-   "why": "the line buffer is allocated on an AsyncThread"
-  },
-  {
-   "file": "src/sylla.cpp",
-   "find": "\\bimber_worker::startDetached\\(",
-   "replace": "mmWorkerPump.startDetached(",
-   "count": 1,
-   "why": "start the job on this module's own pump, so it owns the job's lifetime"
-  },
-  {
-   "file": "src/sylla.cpp",
-   "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
-   "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
-   "count": 1,
-   "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
-  },
-  {
-   "file": "src/olim.cpp",
-   "find": "\\bimber_worker::startDetached\\(",
-   "replace": "mmWorkerPump.startDetached(",
-   "count": 1,
-   "why": "start the job on this module's own pump, so it owns the job's lifetime"
-  },
-  {
-   "file": "src/olim.cpp",
-   "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
-   "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
-   "count": 1,
-   "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
-  },
-  {
-   "file": "src/spira.cpp",
-   "find": "\\bimber_worker::startDetached\\(",
-   "replace": "mmWorkerPump.startDetached(",
-   "count": 1,
-   "why": "start the job on this module's own pump, so it owns the job's lifetime"
-  },
-  {
-   "file": "src/spira.cpp",
-   "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
-   "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
-   "count": 1,
-   "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
-  },
-  {
-   "file": "src/perge.cpp",
-   "find": "^(\\s*)Voice voices\\[kNumVoices\\];\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n\\1// mmport: capture buffers reserved up front. A capture takes one that no slot\n\\1// or voice holds any more, so no heap use on the audio thread; with every one\n\\1// still sounding, the capture is dropped instead.\n\\1static constexpr int kCapPool = kNumSlots + 7;\n\\1std::shared_ptr<SlotAudio> capPool[kCapPool];\n\\1std::shared_ptr<SlotAudio> takePooled(int n) {\n\\1    for (auto& p : capPool)\n\\1        if (p && p.use_count() == 1 && (int)p->l.capacity() >= n && (int)p->r.capacity() >= n)\n\\1            return p;\n\\1    return nullptr;\n\\1}\n#endif\n",
-   "count": 1,
-   "why": "perge: pool of capture buffers (no allocation per captured slice)"
-  },
-  {
-   "file": "src/perge.cpp",
-   "find": "^(\\s*)bufR\\.assign\\(bufLen, 0\\.f\\);\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n\\1{   // mmport: (re)reserve the free capture buffers for this sample rate\n\\1    const size_t cap = (size_t)(kMaxCapSeconds * sr) + 2;\n\\1    for (auto& p : capPool)\n\\1        if (!p || p.use_count() == 1) {\n\\1            p = std::make_shared<SlotAudio>();\n\\1            p->l.reserve(cap);\n\\1            p->r.reserve(cap);\n\\1        }\n\\1}\n#endif\n",
-   "count": 1,
-   "why": "perge: the pool is reserved with the ring buffer, once per sample rate"
-  },
-  {
-   "file": "src/perge.cpp",
-   "find": "^(\\s*)auto audio = std::make_shared<SlotAudio>\\(\\);\\n",
-   "replace": "#ifdef METAMODULE\n\\1auto audio = takePooled(capLen);   // mmport: no allocation here\n\\1if (!audio) return;\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "perge: commitCapture takes a pooled buffer; resize stays within its capacity"
-  },
-  {
-   "file": "src/tabes.cpp",
-   "find": "^(\\s*)static constexpr int kMaxChannels = 16;\\n",
-   "replace": "#ifdef METAMODULE\n\\1// mmport: stereo on the MetaModule. Each channel is a 30 s tape plus its pristine\n\\1// copy (~11.5 MB at 48 kHz), all reserved up front instead of on the audio thread.\n\\1static constexpr int kMaxChannels = 2;\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "tabes: two channels on the MetaModule (memory reserved up front)"
-  },
-  {
-   "file": "src/tabes.cpp",
-   "find": "^(\\s*)pristine\\.emplace_back\\(\\);\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n\\1pristine.back().reserve(tapeCap);   // mmport: stopRecording's assign stays in capacity\n#endif\n",
-   "count": 1,
-   "why": "tabes: the pristine copy is reserved when its channel is created"
-  },
-  {
-   "file": "src/tabes.cpp",
-   "find": "^(\\s*)ensureChannels\\(1\\);\\n(\\s*)onReset\\(\\);\\n",
-   "replace": "#ifdef METAMODULE\n\\1ensureChannels(kMaxChannels);   // mmport: every channel now, never later on this thread\n#else\n\\1ensureChannels(1);\n#endif\n\\2onReset();\n",
-   "count": 1,
-   "why": "tabes: all channels created in the one-time sample-rate setup"
-  },
-  {
-   "file": "src/imber.cpp",
-   "find": "^struct Imber : Module \\{\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
-   "count": 1,
-   "why": "the sample bank renders on an AsyncThread"
-  },
-  {
-   "file": "src/imber.cpp",
-   "find": "\\bimber_worker::startDetached\\(",
-   "replace": "mmWorkerPump.startDetached(",
-   "count": 1,
-   "why": "start the job on this module's own pump, so it owns the job's lifetime"
-  },
-  {
-   "file": "src/imber.cpp",
-   "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
-   "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
-   "count": 1,
-   "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
-  },
-  {
-   "file": "src/sampler/kitloader.hpp",
-   "find": "^#pragma once\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n#include \"mm_kits.hh\"   // mmport: SpinMutex\n#endif\n",
-   "count": 1,
-   "why": "kits folder: the MetaModule lock helpers"
-  },
-  {
-   "file": "src/sampler/kitloader.hpp",
-   "find": "^(\\s*)std::mutex mutex;\\n",
-   "replace": "#ifdef METAMODULE\n\\1forsitan_mm::SpinMutex mutex;   // mmport: std::mutex is a no-op on this toolchain\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "kits folder: a lock that locks on the MetaModule"
-  },
-  {
-   "file": "src/sampler/kitloader.hpp",
-   "find": "^(\\s*)std::lock_guard<std::mutex> lock\\(s\\.mutex\\);\\n(\\s*)s\\.folder = path;\\n(\\s*)s\\.loaded = true;\\n",
-   "replace": "\\1{   // mmport: write the settings file outside the lock, so a reader never waits on disk\n\\1std::lock_guard<decltype(s.mutex)> lock(s.mutex);\n\\2s.folder = path;\n\\3s.loaded = true;\n\\1}\n",
-   "count": 1,
-   "why": "kits folder: setKitsFolder holds the lock only for the string"
-  },
-  {
-   "file": "src/sampler/kitloader.hpp",
-   "find": "std::lock_guard<std::mutex> lock\\(s\\.mutex\\);",
-   "replace": "std::lock_guard<decltype(s.mutex)> lock(s.mutex);",
-   "count": 2,
-   "why": "kits folder: lock_guard follows the lock's type"
-  },
-  {
-   "file": "src/pellicula.cpp",
-   "find": "^#include <osdialog\\.h>\\n",
-   "replace": "#ifdef METAMODULE\n#include \"filesystem/async_filebrowser.hh\"   // mmport: the SDK's own browser\n#include \"imber/imber_worker.hpp\"\n#include \"sampler/mm_kits.hh\"\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "pellicula: SDK file browser and the AsyncThread worker instead of osdialog and std::thread"
-  },
-  {
-   "file": "src/pellicula.cpp",
-   "find": "^(\\s*)std::thread loader;\\n",
-   "replace": "#ifndef METAMODULE\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "pellicula: no std::thread on the MetaModule"
-  },
-  {
-   "file": "src/pellicula.cpp",
-   "find": "(?s)^    ~Pellicula\\(\\) \\{\\n.*?loader = std::thread\\(&Pellicula::loadKitWorker, this, name\\);\\n    \\}\\n",
-   "replace": "#ifdef METAMODULE\n    // mmport: a kit loads on this module's AsyncThread (mm_worker.hh). The menu or\n    // the patch posts the name; process() starts the job, so the job's shared_ptrs\n    // are only ever touched on the audio thread. The job holds no pointer to the\n    // module, so deleting the module mid-load is safe.\n    struct MmKitJob {\n        std::string dir;\n        std::shared_ptr<Kit> kit;\n        std::atomic<bool> done{false};\n        std::atomic<bool> abort{false};\n    };\n    imber_worker::Pump mmWorkerPump{this};\n    forsitan_mm::Request mmKitRequest;\n    std::string mmKitPending;\n    std::shared_ptr<MmKitJob> mmKitJob;\n\n    ~Pellicula() {\n        if (mmKitJob)\n            mmKitJob->abort.store(true);\n    }\n\n    // GUI side (menu, patch load): never the audio thread.\n    void loadKit(const std::string& name) {\n        kitName = name;\n        mmKitRequest.post(name);\n    }\n\n    // Audio thread.\n    void mmStartKitLoad(const std::string& name) {\n        if (mmKitJob)\n            mmKitJob->abort.store(true);\n        auto j = std::make_shared<MmKitJob>();\n        std::string folder = getKitsFolder();\n        if (!name.empty() && !folder.empty())\n            j->dir = folder + \"/\" + name;\n        bool started = mmWorkerPump.startDetached([j]() {\n            auto b = std::make_shared<Kit>();\n            if (!j->dir.empty() && system::isDirectory(j->dir)) {\n                for (const std::string& fp : listKitFiles(j->dir, kNumSamples)) {\n                    if (j->abort.load())\n                        break;\n                    Sample s;\n                    if (!loadWav(fp, s))\n                        s = Sample();   // keep index alignment with the file list\n                    b->samples.push_back(std::move(s));\n                }\n            }\n            j->kit = b;\n            j->done.store(true, std::memory_order_release);\n        });\n        if (started)\n            mmKitJob = j;\n    }\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "pellicula: kits load as worker-pump jobs started from process()"
-  },
-  {
-   "file": "src/pellicula.cpp",
-   "find": "(?s)^(\\s*)if \\(hasIncoming\\.load\\(std::memory_order_acquire\\) && handoffMutex\\.try_lock\\(\\)\\) \\{\\n.*?handoffMutex\\.unlock\\(\\);\\n\\s*\\}\\n",
-   "replace": "#ifdef METAMODULE\n\\1mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n\\1if (mmKitRequest.take(mmKitPending))\n\\1    mmStartKitLoad(mmKitPending);\n\\1if (mmKitJob && mmKitJob->done.load(std::memory_order_acquire)) {\n\\1    bank = mmKitJob->kit;\n\\1    mmKitJob.reset();\n\\1}\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "pellicula: process() starts requested loads and takes finished kits"
-  },
-  {
-   "file": "src/pellicula.cpp",
-   "find": "(?s)^(\\s*)char\\* p = osdialog_file\\(OSDIALOG_OPEN_DIR,\\n.*?std::free\\(p\\);\\n\\s*\\}\\n",
-   "replace": "#ifdef METAMODULE\n\\1async_osdialog_file(OSDIALOG_OPEN_DIR, folder.empty() ? NULL : folder.c_str(), NULL, NULL,\n\\1    [](char* p) {\n\\1        if (p) {\n\\1            setKitsFolder(p);\n\\1            std::free(p);\n\\1        }\n\\1    });\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "pellicula: the kits folder is picked in the MetaModule's file browser"
-  },
-  {
-   "file": "src/pellicula.cpp",
-   "find": "^(\\s*)json_object_set_new\\(root, \\\"kit\\\", json_string\\(kitName\\.c_str\\(\\)\\)\\);\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n\\1// mmport: the folder travels with the patch too, in case the settings file\n\\1// cannot be written on the card\n\\1json_object_set_new(root, \"kitsFolder\", json_string(getKitsFolder().c_str()));\n#endif\n",
-   "count": 1,
-   "why": "pellicula: the patch remembers the kits folder"
-  },
-  {
-   "file": "src/pellicula.cpp",
-   "find": "^(\\s*)if \\(json_t\\* k = json_object_get\\(root, \\\"kit\\\"\\)\\) \\{\\n",
-   "replace": "#ifdef METAMODULE\n\\1if (json_t* f = json_object_get(root, \"kitsFolder\"))\n\\1    if (getKitsFolder().empty() && json_string_value(f) && *json_string_value(f))\n\\1        setKitsFolder(json_string_value(f));\n#endif\n\\g<0>",
-   "count": 1,
-   "why": "pellicula: a patch's kits folder is used when none is set"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^#include <osdialog\\.h>\\n",
-   "replace": "#ifdef METAMODULE\n#include \"filesystem/async_filebrowser.hh\"   // mmport: the SDK's own browser\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "vates: SDK file browser instead of osdialog"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^struct Vates : Module \\{\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n\t// mmport: drains the background-render queue (mm_worker.hh)\n\timber_worker::Pump mmWorkerPump{this};\n#endif\n",
-   "count": 1,
-   "why": "vates: banks and kits build on an AsyncThread"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "\\bimber_worker::startDetached\\(",
-   "replace": "mmWorkerPump.startDetached(",
-   "count": 2,
-   "why": "start the jobs on this module's own pump, so it owns their lifetime"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
-   "replace": "\\g<0>\\1\tmmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
-   "count": 1,
-   "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^(\\s*)vates_bank::BankSet set;\\n",
-   "replace": "\\g<0>\\1std::shared_ptr<vates_bank::BankSet> fresh;   // mmport: made in the job\n",
-   "count": 1,
-   "why": "vates: a finished bank set is wrapped by the job"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^(\\s*)Kit kit;\\n(\\s*)std::atomic<bool> done;\\n",
-   "replace": "\\1Kit kit;\n\\1std::shared_ptr<Kit> fresh;   // mmport: made in the job\n\\2std::atomic<bool> done;\n",
-   "count": 1,
-   "why": "vates: a loaded kit is wrapped by the job"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^(\\s*)vates_bank::build\\(j->set, seed, kGenRate, &j->progress, &j->abort\\);\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n\\1if (j->set.ready) {   // mmport: wrap here, not on the audio thread\n\\1\tauto f = std::make_shared<vates_bank::BankSet>();\n\\1\tf->swapFrom(j->set);\n\\1\tj->fresh = f;\n\\1}\n#endif\n",
-   "count": 1,
-   "why": "vates: the bank set is wrapped on the worker"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^(\\s*)j->kit\\.sampleNames\\.push_back\\(system::getStem\\(f\\)\\);\\n(\\s*)\\}\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n\\2{   // mmport: wrap here, not on the audio thread\n\\2\tauto k = std::make_shared<Kit>();\n\\2\tk->name = j->kit.name;\n\\2\tk->samples.swap(j->kit.samples);\n\\2\tk->sampleNames.swap(j->kit.sampleNames);\n\\2\tj->fresh = k;\n\\2}\n#endif\n",
-   "count": 1,
-   "why": "vates: the kit is wrapped on the worker"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "(?s)^(\\s*)if \\(!genJob->failed\\.load\\(\\) && genJob->set\\.ready\\) \\{\\n.*?banks = fresh;\\n\\s*\\}\\n\\s*\\}\\n",
-   "replace": "#ifdef METAMODULE\n\\1if (!genJob->failed.load() && genJob->fresh)\n\\1\tbanks = genJob->fresh;   // mmport: no allocation here\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "vates: take the finished bank set without allocating"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "(?s)^(\\s*)std::shared_ptr<Kit> fresh;\\n\\s*try \\{\\n\\s*fresh\\.reset\\(new Kit\\(\\)\\);\\n.*?userKit = fresh;\\n\\s*\\}\\n",
-   "replace": "#ifdef METAMODULE\n\\1if (kitJob->fresh)\n\\1\tuserKit = kitJob->fresh;   // mmport: no allocation here\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "vates: take the loaded kit without allocating"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "(?s)^(\\s*)char\\* p = osdialog_file\\(OSDIALOG_OPEN_DIR,\\n.*?m->refreshKits\\(\\);\\n\\s*\\}\\n",
-   "replace": "#ifdef METAMODULE\n\\1async_osdialog_file(OSDIALOG_OPEN_DIR, folder.empty() ? NULL : folder.c_str(), NULL, NULL,\n\\1\t[m](char* p) {\n\\1\t\tif (p) {\n\\1\t\t\tforsitan_sampler::setKitsFolder(p);\n\\1\t\t\tstd::free(p);\n\\1\t\t\tm->refreshKits();\n\\1\t\t}\n\\1\t});\n#else\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "vates: the kits folder is picked in the MetaModule's file browser"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^(\\s*)json_object_set_new\\(root, \\\"knobTriggersInPlay\\\", json_boolean\\(knobTriggersInPlay\\)\\);\\n",
-   "replace": "\\g<0>#ifdef METAMODULE\n\\1// mmport: the folder travels with the patch too\n\\1json_object_set_new(root, \"kitsFolder\", json_string(forsitan_sampler::getKitsFolder().c_str()));\n#endif\n",
-   "count": 1,
-   "why": "vates: the patch remembers the kits folder"
-  },
-  {
-   "file": "src/vates.cpp",
-   "find": "^(\\s*)if \\(json_t\\* j = json_object_get\\(root, \\\"bankSeed\\\"\\)\\) \\{\\n",
-   "replace": "#ifdef METAMODULE\n\\1if (json_t* f = json_object_get(root, \"kitsFolder\"))\n\\1\tif (forsitan_sampler::getKitsFolder().empty() && json_string_value(f) && *json_string_value(f)) {\n\\1\t\tforsitan_sampler::setKitsFolder(json_string_value(f));\n\\1\t\trefreshKits();\n\\1\t}\n#endif\n\\g<0>",
-   "count": 1,
-   "why": "vates: a patch's kits folder is used when none is set"
-  },
-  {
-   "file": "src/pellicula.cpp",
-   "find": "^(\\s*)std::mutex  handoffMutex;\\n",
-   "replace": "#ifndef METAMODULE\n\\g<0>#endif\n",
-   "count": 1,
-   "why": "pellicula: no std::mutex on this toolchain (the MetaModule handoff is a worker job)"
+  "patches": [
+    {
+      "file": "src/imber/imber_worker.hpp",
+      "find": "^#pragma once\\n",
+      "replace": "\\g<0>\n#ifdef METAMODULE\n// mmport: no pthread on the MetaModule; startDetached queues the job\n// for an AsyncThread pump instead. See mm_worker.hh.\n#include \"mm_worker.hh\"\n#else\n",
+      "count": 1,
+      "why": "route startDetached to the MetaModule worker queue"
+    },
+    {
+      "file": "src/imber/imber_worker.hpp",
+      "find": "\\Z",
+      "replace": "\n#endif // METAMODULE\n",
+      "count": 1,
+      "why": "close the METAMODULE guard"
+    },
+    {
+      "file": "src/sylla.cpp",
+      "find": "^struct Sylla : Module \\{\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
+      "count": 1,
+      "why": "sample renders run on an AsyncThread"
+    },
+    {
+      "file": "src/olim.cpp",
+      "find": "^struct Olim : Module \\{\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
+      "count": 1,
+      "why": "the 20/60/150 s memory is allocated on an AsyncThread"
+    },
+    {
+      "file": "src/spira.cpp",
+      "find": "^struct Spira : Module \\{\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
+      "count": 1,
+      "why": "the line buffer is allocated on an AsyncThread"
+    },
+    {
+      "file": "src/sylla.cpp",
+      "find": "\\bimber_worker::startDetached\\(",
+      "replace": "mmWorkerPump.startDetached(",
+      "count": 1,
+      "why": "start the job on this module's own pump, so it owns the job's lifetime"
+    },
+    {
+      "file": "src/sylla.cpp",
+      "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
+      "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
+      "count": 1,
+      "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
+    },
+    {
+      "file": "src/olim.cpp",
+      "find": "\\bimber_worker::startDetached\\(",
+      "replace": "mmWorkerPump.startDetached(",
+      "count": 1,
+      "why": "start the job on this module's own pump, so it owns the job's lifetime"
+    },
+    {
+      "file": "src/olim.cpp",
+      "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
+      "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
+      "count": 1,
+      "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
+    },
+    {
+      "file": "src/spira.cpp",
+      "find": "\\bimber_worker::startDetached\\(",
+      "replace": "mmWorkerPump.startDetached(",
+      "count": 1,
+      "why": "start the job on this module's own pump, so it owns the job's lifetime"
+    },
+    {
+      "file": "src/spira.cpp",
+      "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
+      "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
+      "count": 1,
+      "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
+    },
+    {
+      "file": "src/perge.cpp",
+      "find": "^(\\s*)Voice voices\\[kNumVoices\\];\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n\\1// mmport: capture buffers reserved up front. A capture takes one that no slot\n\\1// or voice holds any more, so no heap use on the audio thread; with every one\n\\1// still sounding, the capture is dropped instead.\n\\1static constexpr int kCapPool = kNumSlots + 7;\n\\1std::shared_ptr<SlotAudio> capPool[kCapPool];\n\\1std::shared_ptr<SlotAudio> takePooled(int n) {\n\\1    for (auto& p : capPool)\n\\1        if (p && p.use_count() == 1 && (int)p->l.capacity() >= n && (int)p->r.capacity() >= n)\n\\1            return p;\n\\1    return nullptr;\n\\1}\n#endif\n",
+      "count": 1,
+      "why": "perge: pool of capture buffers (no allocation per captured slice)"
+    },
+    {
+      "file": "src/perge.cpp",
+      "find": "^(\\s*)bufR\\.assign\\(bufLen, 0\\.f\\);\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n\\1{   // mmport: (re)reserve the free capture buffers for this sample rate\n\\1    const size_t cap = (size_t)(kMaxCapSeconds * sr) + 2;\n\\1    for (auto& p : capPool)\n\\1        if (!p || p.use_count() == 1) {\n\\1            p = std::make_shared<SlotAudio>();\n\\1            p->l.reserve(cap);\n\\1            p->r.reserve(cap);\n\\1        }\n\\1}\n#endif\n",
+      "count": 1,
+      "why": "perge: the pool is reserved with the ring buffer, once per sample rate"
+    },
+    {
+      "file": "src/perge.cpp",
+      "find": "^(\\s*)auto audio = std::make_shared<SlotAudio>\\(\\);\\n",
+      "replace": "#ifdef METAMODULE\n\\1auto audio = takePooled(capLen);   // mmport: no allocation here\n\\1if (!audio) return;\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "perge: commitCapture takes a pooled buffer; resize stays within its capacity"
+    },
+    {
+      "file": "src/tabes.cpp",
+      "find": "^(\\s*)static constexpr int kMaxChannels = 16;\\n",
+      "replace": "#ifdef METAMODULE\n\\1// mmport: stereo on the MetaModule. Each channel is a 30 s tape plus its pristine\n\\1// copy (~11.5 MB at 48 kHz), all reserved up front instead of on the audio thread.\n\\1static constexpr int kMaxChannels = 2;\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "tabes: two channels on the MetaModule (memory reserved up front)"
+    },
+    {
+      "file": "src/tabes.cpp",
+      "find": "^(\\s*)pristine\\.emplace_back\\(\\);\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n\\1pristine.back().reserve(tapeCap);   // mmport: stopRecording's assign stays in capacity\n#endif\n",
+      "count": 1,
+      "why": "tabes: the pristine copy is reserved when its channel is created"
+    },
+    {
+      "file": "src/tabes.cpp",
+      "find": "^(\\s*)ensureChannels\\(1\\);\\n(\\s*)onReset\\(\\);\\n",
+      "replace": "#ifdef METAMODULE\n\\1ensureChannels(kMaxChannels);   // mmport: every channel now, never later on this thread\n#else\n\\1ensureChannels(1);\n#endif\n\\2onReset();\n",
+      "count": 1,
+      "why": "tabes: all channels created in the one-time sample-rate setup"
+    },
+    {
+      "file": "src/imber.cpp",
+      "find": "^struct Imber : Module \\{\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n    // mmport: drains the background-render queue (mm_worker.hh)\n    imber_worker::Pump mmWorkerPump{this};\n#endif\n",
+      "count": 1,
+      "why": "the sample bank renders on an AsyncThread"
+    },
+    {
+      "file": "src/imber.cpp",
+      "find": "\\bimber_worker::startDetached\\(",
+      "replace": "mmWorkerPump.startDetached(",
+      "count": 1,
+      "why": "start the job on this module's own pump, so it owns the job's lifetime"
+    },
+    {
+      "file": "src/imber.cpp",
+      "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
+      "replace": "\\g<0>\\1    mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
+      "count": 1,
+      "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
+    },
+    {
+      "file": "src/sampler/kitloader.hpp",
+      "find": "^#pragma once\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n#include \"mm_kits.hh\"   // mmport: SpinMutex\n#endif\n",
+      "count": 1,
+      "why": "kits folder: the MetaModule lock helpers"
+    },
+    {
+      "file": "src/sampler/kitloader.hpp",
+      "find": "^(\\s*)std::mutex mutex;\\n",
+      "replace": "#ifdef METAMODULE\n\\1forsitan_mm::SpinMutex mutex;   // mmport: std::mutex is a no-op on this toolchain\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "kits folder: a lock that locks on the MetaModule"
+    },
+    {
+      "file": "src/sampler/kitloader.hpp",
+      "find": "^(\\s*)std::lock_guard<std::mutex> lock\\(s\\.mutex\\);\\n(\\s*)s\\.folder = path;\\n(\\s*)s\\.loaded = true;\\n",
+      "replace": "\\1{   // mmport: write the settings file outside the lock, so a reader never waits on disk\n\\1std::lock_guard<decltype(s.mutex)> lock(s.mutex);\n\\2s.folder = path;\n\\3s.loaded = true;\n\\1}\n",
+      "count": 1,
+      "why": "kits folder: setKitsFolder holds the lock only for the string"
+    },
+    {
+      "file": "src/sampler/kitloader.hpp",
+      "find": "std::lock_guard<std::mutex> lock\\(s\\.mutex\\);",
+      "replace": "std::lock_guard<decltype(s.mutex)> lock(s.mutex);",
+      "count": 2,
+      "why": "kits folder: lock_guard follows the lock's type"
+    },
+    {
+      "file": "src/pellicula.cpp",
+      "find": "^#include <osdialog\\.h>\\n",
+      "replace": "#ifdef METAMODULE\n#include \"filesystem/async_filebrowser.hh\"   // mmport: the SDK's own browser\n#include \"imber/imber_worker.hpp\"\n#include \"sampler/mm_kits.hh\"\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "pellicula: SDK file browser and the AsyncThread worker instead of osdialog and std::thread"
+    },
+    {
+      "file": "src/pellicula.cpp",
+      "find": "^(\\s*)std::thread loader;\\n",
+      "replace": "#ifndef METAMODULE\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "pellicula: no std::thread on the MetaModule"
+    },
+    {
+      "file": "src/pellicula.cpp",
+      "find": "(?s)^    ~Pellicula\\(\\) \\{\\n.*?loader = std::thread\\(&Pellicula::loadKitWorker, this, name\\);\\n    \\}\\n",
+      "replace": "#ifdef METAMODULE\n    // mmport: a kit loads on this module's AsyncThread (mm_worker.hh). The menu or\n    // the patch posts the name; process() starts the job, so the job's shared_ptrs\n    // are only ever touched on the audio thread. The job holds no pointer to the\n    // module, so deleting the module mid-load is safe.\n    struct MmKitJob {\n        std::string dir;\n        std::shared_ptr<Kit> kit;\n        std::atomic<bool> done{false};\n        std::atomic<bool> abort{false};\n    };\n    imber_worker::Pump mmWorkerPump{this};\n    forsitan_mm::Request mmKitRequest;\n    std::string mmKitPending;\n    std::shared_ptr<MmKitJob> mmKitJob;\n\n    ~Pellicula() {\n        if (mmKitJob)\n            mmKitJob->abort.store(true);\n    }\n\n    // GUI side (menu, patch load): never the audio thread.\n    void loadKit(const std::string& name) {\n        kitName = name;\n        mmKitRequest.post(name);\n    }\n\n    // Audio thread.\n    void mmStartKitLoad(const std::string& name) {\n        if (mmKitJob)\n            mmKitJob->abort.store(true);\n        auto j = std::make_shared<MmKitJob>();\n        std::string folder = getKitsFolder();\n        if (!name.empty() && !folder.empty())\n            j->dir = folder + \"/\" + name;\n        bool started = mmWorkerPump.startDetached([j]() {\n            auto b = std::make_shared<Kit>();\n            if (!j->dir.empty() && system::isDirectory(j->dir)) {\n                for (const std::string& fp : listKitFiles(j->dir, kNumSamples)) {\n                    if (j->abort.load())\n                        break;\n                    Sample s;\n                    if (!loadWav(fp, s))\n                        s = Sample();   // keep index alignment with the file list\n                    b->samples.push_back(std::move(s));\n                }\n            }\n            j->kit = b;\n            j->done.store(true, std::memory_order_release);\n        });\n        if (started)\n            mmKitJob = j;\n    }\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "pellicula: kits load as worker-pump jobs started from process()"
+    },
+    {
+      "file": "src/pellicula.cpp",
+      "find": "(?s)^(\\s*)if \\(hasIncoming\\.load\\(std::memory_order_acquire\\) && handoffMutex\\.try_lock\\(\\)\\) \\{\\n.*?handoffMutex\\.unlock\\(\\);\\n\\s*\\}\\n",
+      "replace": "#ifdef METAMODULE\n\\1mmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n\\1if (mmKitRequest.take(mmKitPending))\n\\1    mmStartKitLoad(mmKitPending);\n\\1if (mmKitJob && mmKitJob->done.load(std::memory_order_acquire)) {\n\\1    bank = mmKitJob->kit;\n\\1    mmKitJob.reset();\n\\1}\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "pellicula: process() starts requested loads and takes finished kits"
+    },
+    {
+      "file": "src/pellicula.cpp",
+      "find": "(?s)^(\\s*)char\\* p = osdialog_file\\(OSDIALOG_OPEN_DIR,\\n.*?std::free\\(p\\);\\n\\s*\\}\\n",
+      "replace": "#ifdef METAMODULE\n\\1async_osdialog_file(OSDIALOG_OPEN_DIR, folder.empty() ? NULL : folder.c_str(), NULL, NULL,\n\\1    [](char* p) {\n\\1        if (p) {\n\\1            setKitsFolder(p);\n\\1            std::free(p);\n\\1        }\n\\1    });\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "pellicula: the kits folder is picked in the MetaModule's file browser"
+    },
+    {
+      "file": "src/pellicula.cpp",
+      "find": "^(\\s*)json_object_set_new\\(root, \\\"kit\\\", json_string\\(kitName\\.c_str\\(\\)\\)\\);\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n\\1// mmport: the folder travels with the patch too, in case the settings file\n\\1// cannot be written on the card\n\\1json_object_set_new(root, \"kitsFolder\", json_string(getKitsFolder().c_str()));\n#endif\n",
+      "count": 1,
+      "why": "pellicula: the patch remembers the kits folder"
+    },
+    {
+      "file": "src/pellicula.cpp",
+      "find": "^(\\s*)if \\(json_t\\* k = json_object_get\\(root, \\\"kit\\\"\\)\\) \\{\\n",
+      "replace": "#ifdef METAMODULE\n\\1if (json_t* f = json_object_get(root, \"kitsFolder\"))\n\\1    if (getKitsFolder().empty() && json_string_value(f) && *json_string_value(f))\n\\1        setKitsFolder(json_string_value(f));\n#endif\n\\g<0>",
+      "count": 1,
+      "why": "pellicula: a patch's kits folder is used when none is set"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^#include <osdialog\\.h>\\n",
+      "replace": "#ifdef METAMODULE\n#include \"filesystem/async_filebrowser.hh\"   // mmport: the SDK's own browser\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "vates: SDK file browser instead of osdialog"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^struct Vates : Module \\{\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n\t// mmport: drains the background-render queue (mm_worker.hh)\n\timber_worker::Pump mmWorkerPump{this};\n#endif\n",
+      "count": 1,
+      "why": "vates: banks and kits build on an AsyncThread"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "\\bimber_worker::startDetached\\(",
+      "replace": "mmWorkerPump.startDetached(",
+      "count": 2,
+      "why": "start the jobs on this module's own pump, so it owns their lifetime"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^(\\s*)void process\\(const ProcessArgs& args\\) override \\{\\n",
+      "replace": "\\g<0>\\1\tmmWorkerPump.reap();   // mmport: drop finished jobs on this thread\n",
+      "count": 1,
+      "why": "destroy finished jobs on the audio thread: shared_ptr refcounts are not atomic on this toolchain"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^(\\s*)vates_bank::BankSet set;\\n",
+      "replace": "\\g<0>\\1std::shared_ptr<vates_bank::BankSet> fresh;   // mmport: made in the job\n",
+      "count": 1,
+      "why": "vates: a finished bank set is wrapped by the job"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^(\\s*)Kit kit;\\n(\\s*)std::atomic<bool> done;\\n",
+      "replace": "\\1Kit kit;\n\\1std::shared_ptr<Kit> fresh;   // mmport: made in the job\n\\2std::atomic<bool> done;\n",
+      "count": 1,
+      "why": "vates: a loaded kit is wrapped by the job"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^(\\s*)vates_bank::build\\(j->set, seed, kGenRate, &j->progress, &j->abort\\);\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n\\1if (j->set.ready) {   // mmport: wrap here, not on the audio thread\n\\1\tauto f = std::make_shared<vates_bank::BankSet>();\n\\1\tf->swapFrom(j->set);\n\\1\tj->fresh = f;\n\\1}\n#endif\n",
+      "count": 1,
+      "why": "vates: the bank set is wrapped on the worker"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^(\\s*)j->kit\\.sampleNames\\.push_back\\(system::getStem\\(f\\)\\);\\n(\\s*)\\}\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n\\2{   // mmport: wrap here, not on the audio thread\n\\2\tauto k = std::make_shared<Kit>();\n\\2\tk->name = j->kit.name;\n\\2\tk->samples.swap(j->kit.samples);\n\\2\tk->sampleNames.swap(j->kit.sampleNames);\n\\2\tj->fresh = k;\n\\2}\n#endif\n",
+      "count": 1,
+      "why": "vates: the kit is wrapped on the worker"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "(?s)^(\\s*)if \\(!genJob->failed\\.load\\(\\) && genJob->set\\.ready\\) \\{\\n.*?banks = fresh;\\n\\s*\\}\\n\\s*\\}\\n",
+      "replace": "#ifdef METAMODULE\n\\1if (!genJob->failed.load() && genJob->fresh)\n\\1\tbanks = genJob->fresh;   // mmport: no allocation here\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "vates: take the finished bank set without allocating"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "(?s)^(\\s*)std::shared_ptr<Kit> fresh;\\n\\s*try \\{\\n\\s*fresh\\.reset\\(new Kit\\(\\)\\);\\n.*?userKit = fresh;\\n\\s*\\}\\n",
+      "replace": "#ifdef METAMODULE\n\\1if (kitJob->fresh)\n\\1\tuserKit = kitJob->fresh;   // mmport: no allocation here\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "vates: take the loaded kit without allocating"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "(?s)^(\\s*)char\\* p = osdialog_file\\(OSDIALOG_OPEN_DIR,\\n.*?m->refreshKits\\(\\);\\n\\s*\\}\\n",
+      "replace": "#ifdef METAMODULE\n\\1async_osdialog_file(OSDIALOG_OPEN_DIR, folder.empty() ? NULL : folder.c_str(), NULL, NULL,\n\\1\t[m](char* p) {\n\\1\t\tif (p) {\n\\1\t\t\tforsitan_sampler::setKitsFolder(p);\n\\1\t\t\tstd::free(p);\n\\1\t\t\tm->refreshKits();\n\\1\t\t}\n\\1\t});\n#else\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "vates: the kits folder is picked in the MetaModule's file browser"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^(\\s*)json_object_set_new\\(root, \\\"knobTriggersInPlay\\\", json_boolean\\(knobTriggersInPlay\\)\\);\\n",
+      "replace": "\\g<0>#ifdef METAMODULE\n\\1// mmport: the folder travels with the patch too\n\\1json_object_set_new(root, \"kitsFolder\", json_string(forsitan_sampler::getKitsFolder().c_str()));\n#endif\n",
+      "count": 1,
+      "why": "vates: the patch remembers the kits folder"
+    },
+    {
+      "file": "src/vates.cpp",
+      "find": "^(\\s*)if \\(json_t\\* j = json_object_get\\(root, \\\"bankSeed\\\"\\)\\) \\{\\n",
+      "replace": "#ifdef METAMODULE\n\\1if (json_t* f = json_object_get(root, \"kitsFolder\"))\n\\1\tif (forsitan_sampler::getKitsFolder().empty() && json_string_value(f) && *json_string_value(f)) {\n\\1\t\tforsitan_sampler::setKitsFolder(json_string_value(f));\n\\1\t\trefreshKits();\n\\1\t}\n#endif\n\\g<0>",
+      "count": 1,
+      "why": "vates: a patch's kits folder is used when none is set"
+    },
+    {
+      "file": "src/pellicula.cpp",
+      "find": "^(\\s*)std::mutex  handoffMutex;\\n",
+      "replace": "#ifndef METAMODULE\n\\g<0>#endif\n",
+      "count": 1,
+      "why": "pellicula: no std::mutex on this toolchain (the MetaModule handoff is a worker job)"
+    }
+  ],
+  "rescue": {
+    "sylla": "renders on an AsyncThread via the patched imber_worker; one small Job per GEN press",
+    "olim": "memory allocated on an AsyncThread via the patched imber_worker; undo-history push is UI only",
+    "spira": "line buffer allocated on an AsyncThread via the patched imber_worker",
+    "perge": "capture buffers come from a pool reserved with the ring buffer; commitCapture resizes within capacity",
+    "tabes": "stereo on the MetaModule: both channels' tape and pristine copy are reserved in the one-time sample-rate setup, so recording never grows them",
+    "imber": "the ~53 MB bank renders on an AsyncThread via the patched imber_worker; one small Job per bank",
+    "pellicula": "kits folder picked in the SDK file browser; kits load as worker-pump jobs started and collected in process()",
+    "vates": "SDK file browser; banks and kits build on the worker pump and are wrapped there, so process() only swaps pointers"
   }
- ],
- "rescue": {
-  "sylla": "renders on an AsyncThread via the patched imber_worker; one small Job per GEN press",
-  "olim": "memory allocated on an AsyncThread via the patched imber_worker; undo-history push is UI only",
-  "spira": "line buffer allocated on an AsyncThread via the patched imber_worker",
-  "perge": "capture buffers come from a pool reserved with the ring buffer; commitCapture resizes within capacity",
-  "tabes": "stereo on the MetaModule: both channels' tape and pristine copy are reserved in the one-time sample-rate setup, so recording never grows them",
-  "imber": "the ~53 MB bank renders on an AsyncThread via the patched imber_worker; one small Job per bank",
-  "pellicula": "kits folder picked in the SDK file browser; kits load as worker-pump jobs started and collected in process()",
-  "vates": "SDK file browser; banks and kits build on the worker pump and are wrapped there, so process() only swaps pointers"
- }
 }
