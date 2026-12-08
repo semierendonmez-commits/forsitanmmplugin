@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.17.4 — 2026-12-08
+
+Rebuilt from upstream forsitan modulare v2.17.4 against MetaModule SDK 2.4.0.
+
+### Added
+- **pellicula** and **vates**, the drum samplers: kits folder picked in the
+  MetaModule's file browser, kits loaded and banks generated on the module's
+  AsyncThread, results taken by `process()` without allocating. The kits folder
+  is also saved in the patch.
+- **imber**: its sample bank renders on the module's AsyncThread.
+- **perge**: capture buffers come from a pool reserved at start-up.
+- **tabes**: stereo on the MetaModule, its memory reserved at start-up.
+
+### Changed
+- Upstream 2.17.1–2.17.4: MMCCCXCIX, tabes, lustro, ululo and pavo pass their
+  audio through when bypassed; parameter names; the Hardware clone tag is gone.
+  The other changes are to alea and limen, which cannot run on the MetaModule.
+
+### Not included
+- alea and limen, as before.
+
 ## 2.17.0 — 2026-10-21 (second build)
 
 ### Fixed

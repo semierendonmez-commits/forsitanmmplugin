@@ -16,7 +16,7 @@
 set -euo pipefail
 
 UPSTREAM_URL=https://github.com/gosub/forsitan-modulare
-UPSTREAM_REF=c642f12512a9484ec9bf92aec5ae843ba62b5163   # v2.17.0
+UPSTREAM_REF=fb505602eaa9213f627e8b10673642bfd715211e   # v2.17.4
 
 SDK_URL=https://github.com/4ms/metamodule-plugin-sdk
 SDK_REF=5c552ef4f56c0e6ce9700f85777848d4585797b4        # SDK 2.4.0
@@ -43,7 +43,7 @@ echo "sdk       $SDK_REF"
 fetch "$SDK_URL" "$SDK_REF" "$WORK/metamodule-plugin-sdk"
 git -C "$WORK/metamodule-plugin-sdk" submodule update -q --init --recursive --depth 1
 
-PLUGIN_VERSION=2.17.0     # tracks the upstream release
+PLUGIN_VERSION=2.17.4     # tracks the upstream release
 FIRMWARE=2.4              # SDK 2.4.0 needs MetaModule firmware 2.4.0 or later
 OUT="forsitan-v$PLUGIN_VERSION-fw-$FIRMWARE.mmplugin"
 
